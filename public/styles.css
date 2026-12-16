@@ -294,12 +294,14 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 .assistant-card.source-book { border-right: 4px solid var(--emerald); }
 .assistant-card.source-external { border-right: 4px solid var(--amber); }
+.assistant-card.source-general { border-right: 4px solid var(--emerald); }
 .assistant-card.source-not_found { border-right: 4px solid var(--slate); }
 
 .provenance-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .prov-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
 .prov-badge.book { background: var(--emerald-soft); color: var(--emerald); border: 1px solid var(--emerald-border); }
 .prov-badge.external { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border); }
+.prov-badge.general { background: var(--emerald-soft); color: var(--emerald); border: 1px solid var(--emerald-border); }
 .prov-badge.not_found { background: var(--slate-soft); color: var(--slate); border: 1px solid var(--slate-border); }
 .citation-pill { font-size: 0.76rem; padding: 3px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); color: var(--ink-muted); }
 

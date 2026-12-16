@@ -36,6 +36,9 @@
       </div>
 
       <div class="landing-actions">
+        <button id="landing-general-chat-btn" class="btn btn-ghost" type="button">
+          محادثة عامة
+        </button>
         <button id="landing-workspace-btn" class="btn btn-ghost hidden" type="button">
           العودة إلى مساحة الدراسة
         </button>
@@ -192,6 +195,9 @@
         </svg>
         <span>محادثة جديدة</span>
       </button>
+      <button id="general-chat-btn" class="btn btn-ghost new-chat-btn" type="button">
+        محادثة عامة بدون كتاب
+      </button>
 
       <div class="conv-list-header">المحادثات السابقة</div>
       <div id="conversations-list" class="conversations-list"></div>
@@ -240,7 +246,7 @@
             id="chat-input"
             class="chat-input"
             rows="1"
-            placeholder="اسأل عن درس، اطلب تبسيطاً، حل تمرين، أو لخص فصلاً من كتابك..."
+            placeholder="اسأل عن كتابك أو اطرح أي سؤال عام..."
           ></textarea>
 
           <button id="send-btn" class="send-btn" type="submit" disabled title="إرسال">
@@ -250,7 +256,7 @@
           </button>
         </form>
         <div class="composer-hint">
-          يتم البحث داخل الكتاب الدراسي أولاً، وفي حال عدم توفر المعلومة يُذكر التنبيه والمصدر الخارجي بوضوح.
+          يمكنك السؤال عن كتابك أو طرح أسئلة عامة؛ وتُعرض مصادر البحث عند استخدامها.
         </div>
       </footer>
     </div>
@@ -302,7 +308,7 @@
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/common.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/build/highlight.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script src="/app.js"></script>
 </body>

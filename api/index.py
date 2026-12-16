@@ -78,16 +78,99 @@ def _has_arabic(text: str) -> bool:
     return ar_count >= en_count
 
 
+def _is_identity_question(text: str) -> bool:
+    normalized = re.sub(r"[\s؟?!.,،]+", "", (text or "").strip().lower())
+    return any(
+        phrase in normalized
+        for phrase in (
+            "منأنت",
+            "منانت",
+            "مينأنت",
+            "مينانت",
+            "انتمين",
+            "مااسمك",
+            "ماهواسمك",
+            "عرفعننفسك",
+            "عرفنفسك",
+            "whoareyou",
+            "whatisyourname",
+        )
+    )
+
+
+def _is_greeting(text: str) -> bool:
+    normalized = re.sub(r"[!؟?.،,\s]+", "", (text or "").strip().lower())
+    return normalized in {"مرحبا", "مرحباً", "اهلا", "أهلا", "السلامعليكم", "hi", "hello", "hey"}
+
+
+def _identity_answer(response_language: str = "ar") -> str:
+    if response_language == "en":
+        return (
+            "I’m **منهجي AI**, your study assistant. I help explain and summarize textbooks "
+            "and answer general questions using available sources."
+        )
+    return (
+        "أنا **منهجي AI**، مساعدك الدراسي. أساعدك في شرح وتلخيص المناهج والكتب، "
+        "وأجيب عن الأسئلة العامة بالاستناد إلى المصادر المتاحة."
+    )
+
+
+def _general_search_response(
+    user_message: str, response_language: str, balance_exhausted: bool = False
+):
+    results = _search_external_sources(user_message, user_text=user_message)
+    if results:
+        if response_language == "en":
+            content = "## Search results\n\n" + "\n\n".join(
+                f"### {item['title']}\n{item.get('snippet', '')}" for item in results[:4]
+            )
+        else:
+            content = "## نتائج البحث\n\n" + "\n\n".join(
+                f"### {item['title']}\n{item.get('snippet', '')}" for item in results[:4]
+            )
+        return jsonify(
+            {
+                "content": content,
+                "source_type": "general",
+                "citations": [],
+                "external_sources": [
+                    {"title": item["title"], "url": item["url"], "provider": item.get("provider", "web")}
+                    for item in results[:4]
+                ],
+                "retrieved_chunks": [],
+                "balance_exhausted": balance_exhausted,
+            }
+        )
+
+    content = "نفذ الرصيد" if balance_exhausted else (
+        "لم أتمكن من العثور على نتائج موثوقة لهذا السؤال حالياً."
+        if response_language == "ar"
+        else "I couldn't find reliable results for this question right now."
+    )
+    return jsonify(
+        {
+            "content": content,
+            "source_type": "general",
+            "citations": [],
+            "external_sources": [],
+            "retrieved_chunks": [],
+            "balance_exhausted": balance_exhausted,
+        }
+    )
+
+
+def _is_balance_exhausted(exc: Exception) -> bool:
+    details = f"{exc} {getattr(exc, 'code', '')}".lower()
+    return any(marker in details for marker in ("credit", "quota", "insufficient_quota"))
+
+
 def _format_openai_error(exc: Exception):
     if isinstance(exc, AuthenticationError):
-        return jsonify({"error": "مفتاح OpenAI API غير صالح. يرجى تحديثه في متغيرات البيئة."}), 401
+        return jsonify({"error": "الخدمة غير متاحة حالياً."}), 401
     if isinstance(exc, RateLimitError):
-        msg = str(exc)
-        friendly = (
-            "نفد رصيد OpenAI API لهذا المفتاح (Error 429). يرجى شحن الرصيد أو تحديث المفتاح في إعدادات Vercel."
-            if "credit" in msg.lower() or "quota" in msg.lower()
-            else f"تم تجاوز حد الطلبات في OpenAI API: {msg}"
-        )
+        if _is_balance_exhausted(exc):
+            return jsonify({"error": "نفذ الرصيد"}), 429
+        friendly = "تعذر تنفيذ الطلب حالياً. حاول مرة أخرى لاحقاً."
         return jsonify({"error": friendly}), 429
     logger.exception("API Error")
     return jsonify({"error": str(exc)}), 500
@@ -317,6 +400,16 @@ def api_search_prepare():
 
     history = data.get("history") or []
     book_title = (data.get("book_title") or "").strip()
+    if _is_identity_question(user_message):
+        return jsonify(
+            {
+                "standalone_query": user_message,
+                "is_pure_greeting": True,
+                "is_book_overview": False,
+                "response_language": "ar" if _has_arabic(user_message) else "en",
+                "query_embedding": [],
+            }
+        )
 
     try:
         client = _get_client()
@@ -401,29 +494,99 @@ def api_chat():
         return jsonify({"error": "لا يمكن إرسال رسالة فارغة."}), 400
 
     book = data.get("book") or {}
-    if not book.get("title"):
-        return jsonify({"error": "يرجى اختيار كتاب دراسي أولاً."}), 400
-
     history = data.get("history") or []
+    response_language = data.get("response_language") or ("ar" if _has_arabic(user_message) else "en")
+
+    if _is_identity_question(user_message):
+        return jsonify(
+            {
+                "content": _identity_answer(response_language),
+                "source_type": "general",
+                "citations": [],
+                "external_sources": [],
+                "retrieved_chunks": [],
+            }
+        )
+
+    if not book.get("title"):
+        if _is_greeting(user_message):
+            greeting = (
+                f"أهلاً بك! {_identity_answer(response_language)}"
+                if response_language == "ar"
+                else f"Hello! {_identity_answer(response_language)}"
+            )
+            return jsonify(
+                {
+                    "content": greeting,
+                    "source_type": "general",
+                    "citations": [],
+                    "external_sources": [],
+                    "retrieved_chunks": [],
+                }
+            )
+
+        if not OPENAI_API_KEY:
+            return _general_search_response(user_message, response_language)
+
+        try:
+            client = _get_client()
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "أنت منهجي AI، مساعد دراسي يشرح المناهج ويلخص الكتب ويجيب عن الأسئلة العامة. "
+                        "عرّف بنفسك دائماً باسم منهجي AI، ولا تدّعِ أنك شخص أو خدمة أخرى. "
+                        + (
+                            "أجب بالعربية الواضحة."
+                            if response_language == "ar"
+                            else "Answer in clear English."
+                        )
+                    ),
+                }
+            ]
+            messages.extend(_format_history(history, limit=8))
+            messages.append({"role": "user", "content": user_message[:6000]})
+            response = client.chat.completions.create(
+                model=OPENAI_CHAT_MODEL,
+                temperature=0.4,
+                messages=messages,
+            )
+            answer = (response.choices[0].message.content or "").strip()
+            if answer:
+                return jsonify(
+                    {
+                        "content": answer,
+                        "source_type": "general",
+                        "citations": [],
+                        "external_sources": [],
+                        "retrieved_chunks": [],
+                    }
+                )
+            return _general_search_response(user_message, response_language)
+        except RateLimitError as exc:
+            if _is_balance_exhausted(exc):
+                return _general_search_response(user_message, response_language, balance_exhausted=True)
+            return _format_openai_error(exc)
+        except Exception as exc:
+            return _format_openai_error(exc)
+
     retrieved_chunks = data.get("retrieved_chunks") or []
     standalone_query = (data.get("standalone_query") or user_message).strip()
-    response_language = data.get("response_language") or ("ar" if _has_arabic(user_message) else "en")
     is_pure_greeting = bool(data.get("is_pure_greeting"))
     is_book_overview = bool(data.get("is_book_overview"))
 
     if is_pure_greeting:
-        if response_language == "ar":
-            welcome = (
-                f"أهلاً بك! أنا جاهز لمساعدتك في دراسة كتاب **«{book['title']}»** "
-                f"({book.get('page_count', 0)} صفحة).\n\n"
-                "يمكنك سؤالي عن أي درس، طلب شرح أو تبسيط، حل التمارين، أو تلخيص الفصول — وسأعتمد على كتابك كمرجع أول دائماً."
-            )
-        else:
-            welcome = (
+        welcome = (
+            f"أهلاً بك! أنا جاهز لمساعدتك في دراسة كتاب **«{book['title']}»** "
+            f"({book.get('page_count', 0)} صفحة).\n\n"
+            "يمكنك سؤالي عن أي درس، طلب شرح أو تبسيط، حل التمارين، أو تلخيص الفصول — وسأعتمد على كتابك كمرجع أول دائماً."
+            if response_language == "ar"
+            else (
                 f"Welcome! I am ready to help you study **{book['title']}** "
                 f"({book.get('page_count', 0)} pages).\n\n"
                 "Ask me to explain lessons, simplify concepts, solve exercises, or summarize chapters—I will always prioritize your textbook first."
             )
+        )
         return jsonify(
             {
                 "content": welcome,

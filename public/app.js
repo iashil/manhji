@@ -667,6 +667,7 @@
   const landingView = $("landing-view");
   const workspaceView = $("workspace-view");
   const landingWorkspaceBtn = $("landing-workspace-btn");
+  const landingGeneralChatBtn = $("landing-general-chat-btn");
   const landingDropzone = $("landing-dropzone");
   const landingFileInput = $("landing-file-input");
   const landingBookTitle = $("landing-book-title");
@@ -738,6 +739,20 @@
   sidebarBackdrop.addEventListener("click", closeSidebarMobile);
   $("go-home-btn").addEventListener("click", showLanding);
   landingWorkspaceBtn.addEventListener("click", showWorkspace);
+
+  async function openGeneralChat() {
+    state.activeBookId = null;
+    const conversation = state.conversations.find((item) => !item.book_id);
+    if (conversation) await loadConversation(conversation.id);
+    else await createNewConversationForActiveBook();
+    showWorkspace();
+  }
+  landingGeneralChatBtn.addEventListener("click", openGeneralChat);
+  $("general-chat-btn").addEventListener("click", async () => {
+    await openGeneralChat();
+    closeSidebarMobile();
+    chatInput.focus();
+  });
 
   function getActiveBook() {
     return state.books.find((b) => b.id === state.activeBookId) || null;
@@ -849,7 +864,12 @@
         renderWorkspaceState();
       }
     } catch (err) {
-      showToast(err.message || "تعذر تحليل ملف PDF.", true);
+      if (err.message === "نفذ الرصيد") {
+        showToast("نفذ الرصيد", true);
+        await openGeneralChat();
+      } else {
+        showToast(err.message || "تعذر تحليل ملف PDF.", true);
+      }
       landingProgressBox.classList.add("hidden");
       sidebarBookProgress.classList.add("hidden");
     } finally {
@@ -879,13 +899,14 @@
 
   function renderBookPanel() {
     activeBookSelect.innerHTML = "";
+    const generalOption = document.createElement("option");
+    generalOption.value = "";
+    generalOption.textContent = "محادثة عامة بدون كتاب";
+    generalOption.selected = !state.activeBookId;
+    activeBookSelect.appendChild(generalOption);
     if (!state.books.length) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = "لا توجد كتب مرفوعة";
-      activeBookSelect.appendChild(opt);
-      activeBookMeta.textContent = "ارفع كتاب PDF للبدء";
-      topbarBookName.textContent = "لم يتم اختيار كتاب";
+      activeBookMeta.textContent = "يمكنك طرح أي سؤال عام";
+      topbarBookName.textContent = "محادثة عامة";
       return;
     }
     state.books.forEach((b) => {
@@ -896,7 +917,11 @@
       activeBookSelect.appendChild(opt);
     });
     const book = getActiveBook();
-    if (!book) return;
+    if (!book) {
+      activeBookMeta.textContent = "يمكنك طرح أي سؤال عام";
+      topbarBookName.textContent = "محادثة عامة";
+      return;
+    }
     topbarBookName.textContent = book.title;
     const visionNote = book.vision_pages_used > 0 ? ` • رؤية ذكية (${book.vision_pages_used} ص)` : "";
     activeBookMeta.textContent = `${book.page_count} صفحة • ${book.chunk_count} مقطع${visionNote}`;
@@ -946,15 +971,20 @@
     if (!state.messages.length) {
       const empty = document.createElement("div");
       empty.className = "chat-empty";
+      const starters = book
+        ? [
+            "ما هي الفصول والمواضيع الرئيسية في هذا الكتاب؟",
+            "اشرح لي الدرس الأول من الكتاب بأسلوب مبسط مع أمثلة",
+            "لخّص لي أهم الأفكار والمصطلحات في بداية الكتاب",
+            "اعطني أسئلة تدريبية مع حلولها استناداً إلى الكتاب",
+          ]
+        : ["من أنت؟", "اشرح لي ظاهرة الاحتباس الحراري", "ما عاصمة اليابان؟", "لخص لي أهمية القراءة"];
       empty.innerHTML = `
-        <div class="chat-empty-badge">المرجع الأساسي: ${MarkdownRenderer.escapeHtml(book ? book.title : "كتابك الدراسي")}</div>
-        <h2>مرحباً بك في جلسة الدراسة</h2>
-        <p>اسأل أي سؤال حول محتوى الكتاب، اطلب شرح درس أو تبسيط مفهوم، أو حل سؤال من التمارين. إذا كانت المعلومة خارج الكتاب فسيتم البحث خارجياً مع تنبيه صريح.</p>
+        <div class="chat-empty-badge">${book ? `المرجع الأساسي: ${MarkdownRenderer.escapeHtml(book.title)}` : "محادثة عامة • منهجي AI"}</div>
+        <h2>${book ? "مرحباً بك في جلسة الدراسة" : "اسأل منهجي AI أي سؤال"}</h2>
+        <p>${book ? "اسأل عن محتوى الكتاب أو اطلب شرحاً وتلخيصاً. وإذا لم تتوفر المعلومة فيه، سنبحث عن مصادر خارجية." : "يمكنك طرح أسئلة عامة أو العودة لكتابك. عند تعذر الإجابة الذكية، يعرض لك الموقع نتائج بحث ومصادرها."}</p>
         <div class="starter-grid">
-          <button class="starter-chip" type="button">ما هي الفصول والمواضيع الرئيسية في هذا الكتاب؟</button>
-          <button class="starter-chip" type="button">اشرح لي الدرس الأول من الكتاب بأسلوب مبسط مع أمثلة</button>
-          <button class="starter-chip" type="button">لخّص لي أهم الأفكار والمصطلحات في بداية الكتاب</button>
-          <button class="starter-chip" type="button">اعطني أسئلة تدريبية مع حلولها استناداً إلى الكتاب</button>
+          ${starters.map((item) => `<button class="starter-chip" type="button">${MarkdownRenderer.escapeHtml(item)}</button>`).join("")}
         </div>
       `;
       empty.querySelectorAll(".starter-chip").forEach((chip) => {
@@ -983,6 +1013,7 @@
       row.className = "msg-row assistant";
       let badgeLabel = "موثّق من الكتاب الدراسي";
       if (sourceType === "external") badgeLabel = "مصدر خارجي — خارج الكتاب";
+      else if (sourceType === "general") badgeLabel = "منهجي AI • إجابة عامة";
       else if (sourceType === "not_found") badgeLabel = "لم يتم العثور على إجابة مؤكدة";
 
       const citationPills = (msg.citations || [])
@@ -1120,22 +1151,19 @@
     const conv = state.conversations.find((c) => c.id === convId);
     if (!conv) return;
     state.activeConversationId = convId;
-    if (conv.book_id && state.books.some((b) => b.id === conv.book_id)) {
-      state.activeBookId = conv.book_id;
-    }
+    state.activeBookId = conv.book_id && state.books.some((b) => b.id === conv.book_id) ? conv.book_id : null;
     state.messages = await Store.getMessages(convId);
     renderWorkspaceState();
   }
 
   function updateSendBtnState() {
-    sendBtn.disabled = state.isSending || !chatInput.value.trim() || !getActiveBook();
+    sendBtn.disabled = state.isSending || !chatInput.value.trim();
   }
 
   async function sendCurrentMessage() {
     const text = chatInput.value.trim();
     const book = getActiveBook();
     if (!text || state.isSending) return;
-    if (!book) { showToast("يرجى رفع كتاب دراسي أولاً.", true); return; }
 
     if (!state.activeConversationId) await createNewConversationForActiveBook();
     const convId = state.activeConversationId;
@@ -1153,18 +1181,27 @@
     chatInput.value = "";
     chatInput.style.height = "auto";
     state.isSending = true;
-    state.thinkingLabel = "جارٍ فهم السؤال والبحث في صفحات الكتاب...";
+    state.thinkingLabel = book
+      ? "جارٍ فهم السؤال والبحث في صفحات الكتاب..."
+      : "جارٍ إعداد الإجابة العامة والبحث عن المصادر...";
     renderWorkspaceState();
 
     try {
-      const prep = await API.post("/api/search-prepare", {
-        message: text,
-        history: priorMessages.slice(-6),
-        book_title: book.title,
-      });
+      const prep = book
+        ? await API.post("/api/search-prepare", {
+            message: text,
+            history: priorMessages.slice(-6),
+            book_title: book.title,
+          })
+        : {
+            standalone_query: text,
+            is_pure_greeting: false,
+            is_book_overview: false,
+            response_language: /[\u0600-\u06FF]/.test(text) ? "ar" : "en",
+          };
 
       let retrievedChunks = [];
-      if (!prep.is_pure_greeting) {
+      if (book && !prep.is_pure_greeting) {
         retrievedChunks = await HybridRAG.retrieve(
           book.id,
           prep.standalone_query || text,
@@ -1173,11 +1210,11 @@
         );
       }
 
-      state.thinkingLabel = "جارٍ التحقق من الكتاب وصياغة الإجابة...";
+      state.thinkingLabel = book ? "جارٍ التحقق من الكتاب وصياغة الإجابة..." : "جارٍ صياغة الإجابة...";
       renderMessages();
 
       const res = await API.post("/api/chat", {
-        book: { title: book.title, page_count: book.page_count, chapters: book.chapters || [] },
+        book: book ? { title: book.title, page_count: book.page_count, chapters: book.chapters || [] } : null,
         history: priorMessages.slice(-8),
         message: text,
         standalone_query: prep.standalone_query || text,
@@ -1186,6 +1223,7 @@
         is_book_overview: Boolean(prep.is_book_overview),
         retrieved_chunks: retrievedChunks,
       });
+      if (res.balance_exhausted) showToast("نفذ الرصيد", true);
 
       const assistantMsg = {
         id: uid(14),
@@ -1208,8 +1246,8 @@
         if (priorMessages.length === 0) {
           conv.title = text.replace(/\s+/g, " ").trim().slice(0, 52) + (text.length > 52 ? "..." : "");
         }
-        conv.book_id = book.id;
-        conv.book_title = book.title;
+        conv.book_id = book ? book.id : null;
+        conv.book_title = book ? book.title : "";
         conv.updated_at = new Date().toISOString();
         await Store.saveConversation(conv);
         state.conversations = await Store.listConversations();
@@ -1217,7 +1255,13 @@
     } catch (err) {
       state.messages.pop();
       chatInput.value = text;
-      showToast(err.message || "تعذر توليد الإجابة.", true);
+      if (err.message === "نفذ الرصيد" && book) {
+        showToast("نفذ الرصيد", true);
+        state.activeBookId = null;
+        await createNewConversationForActiveBook();
+      } else {
+        showToast(err.message || "تعذر توليد الإجابة.", true);
+      }
     } finally {
       state.isSending = false;
       renderWorkspaceState();
@@ -1246,7 +1290,10 @@
 
   activeBookSelect.addEventListener("change", async () => {
     const newId = activeBookSelect.value;
-    if (!newId) return;
+    if (!newId) {
+      await openGeneralChat();
+      return;
+    }
     state.activeBookId = newId;
     const match = state.conversations.find((c) => c.book_id === newId);
     if (match) await loadConversation(match.id);
@@ -1338,7 +1385,7 @@
     initTheme();
     try {
       const h = await API.health();
-      if (!h.openai_configured) showToast("تنبيه: يرجى إضافة OPENAI_API_KEY في متغيرات البيئة على Vercel.", true);
+      if (!h.openai_configured) showToast("خدمات تحليل الكتب غير متاحة حالياً؛ يمكنك استخدام المحادثة العامة.", true);
       await refreshLibrary();
       renderLandingLibrary();
     } catch (_) {
