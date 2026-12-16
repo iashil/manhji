@@ -11,9 +11,16 @@
       .slice(0, len);
 
   // ================= API CLIENT =================
+  const API_BASE_URL = String(window.MINHAJ_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  const apiUrl = (path) => {
+    if (!API_BASE_URL && location.hostname.endsWith(".github.io")) {
+      throw new Error("اربط الواجهة بخادم API في ملف config.js لاستخدام المحادثة ورفع الكتب.");
+    }
+    return `${API_BASE_URL}${path}`;
+  };
   const API = {
     async post(url, payload) {
-      const resp = await fetch(url, {
+      const resp = await fetch(apiUrl(url), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -23,7 +30,7 @@
       return data;
     },
     async health() {
-      const resp = await fetch("/api/health");
+      const resp = await fetch(apiUrl("/api/health"));
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       return resp.json();
     },
@@ -1386,10 +1393,14 @@
     try {
       const h = await API.health();
       if (!h.openai_configured) showToast("خدمات تحليل الكتب غير متاحة حالياً؛ يمكنك استخدام المحادثة العامة.", true);
+    } catch (err) {
+      showToast(err.message || "تعذر الاتصال بالخادم الخلفي.", true);
+    }
+    try {
       await refreshLibrary();
       renderLandingLibrary();
-    } catch (_) {
-      showToast("تعذر الاتصال بالخادم الخلفي.", true);
+    } catch (err) {
+      showToast(err.message || "تعذر تحميل مكتبتك المحلية.", true);
     }
   }
   bootstrap();
